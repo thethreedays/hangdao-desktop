@@ -164,10 +164,10 @@ pub fn validate_request_with_pins(
             {
                 return Err(ValidateError::HashMismatch);
             }
-            if let Some(pins) = pinned_hashes {
-                if !pins.iter().any(|p| p.eq_ignore_ascii_case(&normalized_hash)) {
-                    return Err(ValidateError::HashMismatch);
-                }
+            if pinned_hashes.is_some_and(|pins| {
+                !pins.iter().any(|p| p.eq_ignore_ascii_case(&normalized_hash))
+            }) {
+                return Err(ValidateError::HashMismatch);
             }
             if core_path.exists() {
                 verify_sha256(&core_path, &normalized_hash)?;

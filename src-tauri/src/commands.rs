@@ -134,10 +134,8 @@ pub fn add_subscription(
 fn fetch_url_text(url: &str, ua: &str, proxy_url: Option<&str>) -> Result<(String, Option<String>), String> {
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30));
-    if let Some(p) = proxy_url {
-        if let Ok(proxy) = reqwest::Proxy::all(p) {
-            builder = builder.proxy(proxy);
-        }
+    if let Some(proxy) = proxy_url.and_then(|p| reqwest::Proxy::all(p).ok()) {
+        builder = builder.proxy(proxy);
     }
     let client = builder.build().map_err(|e| redact(&e.to_string()))?;
     let resp = client
@@ -305,7 +303,7 @@ pub async fn select_node(state: State<'_, AppState>, name: String) -> Result<(),
             CoreKind::SingBox => "proxy",
             CoreKind::Mihomo => "PROXY",
         };
-        let sel = name.clone();
+        let sel = name;
         let res = tauri::async_runtime::spawn_blocking(move || c.select(group, &sel))
             .await
             .map_err(|e| e.to_string())?;
@@ -589,11 +587,12 @@ pub fn set_duress_password(state: State<'_, AppState>, password: String) -> Resu
 #[tauri::command]
 pub fn unlock_app(state: State<'_, AppState>, password: String) -> Result<bool, String> {
     let duress = state.duress_hash.lock().clone();
-    if let Some(d_hash) = duress {
-        if verify_password(&password, &d_hash) {
-            duress_wipe(state)?;
-            return Ok(true);
-        }
+    if duress
+        .as_deref()
+        .is_some_and(|d_hash| verify_password(&password, d_hash))
+    {
+        duress_wipe(state)?;
+        return Ok(true);
     }
     let lock = state.lock_hash.lock().clone();
     if let Some(l_hash) = lock {
@@ -640,7 +639,7 @@ pub fn add_manual_node(state: State<'_, AppState>, node: Node) -> Result<(), Str
     ensure_unlocked(&state)?;
     let mut guard = state.nodes.lock();
     guard.push(node);
-    let deduped = dedupe_nodes(guard.clone());
+    let deduped = dedupe_nodes(std::mem::take(&mut *guard));
     *guard = deduped;
     drop(guard);
     state.persist();

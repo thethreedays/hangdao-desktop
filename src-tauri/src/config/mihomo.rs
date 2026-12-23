@@ -175,7 +175,7 @@ fn disambiguate_names(nodes: &[Node]) -> Vec<String> {
     out
 }
 
-fn insert_alpn(m: &mut Mapping, alpn: &Option<String>) {
+fn insert_alpn(m: &mut Mapping, alpn: Option<&str>) {
     if let Some(a) = alpn {
         let items: Vec<Value> = a
             .split(',')
@@ -210,18 +210,16 @@ fn insert_transport(m: &mut Mapping, n: &Node) {
             let mut headers = Mapping::new();
             headers.insert(Value::from("Host"), Value::from(host));
             ws.insert(Value::from("headers"), Value::Mapping(headers));
-            if let Some(ed) = n.max_early_data {
-                if ed > 0 {
-                    ws.insert(Value::from("max-early-data"), Value::from(ed));
-                    ws.insert(
-                        Value::from("early-data-header-name"),
-                        Value::from(
-                            n.early_data_header_name
-                                .as_deref()
-                                .unwrap_or("Sec-WebSocket-Protocol"),
-                        ),
-                    );
-                }
+            if let Some(ed) = n.max_early_data.filter(|&ed| ed > 0) {
+                ws.insert(Value::from("max-early-data"), Value::from(ed));
+                ws.insert(
+                    Value::from("early-data-header-name"),
+                    Value::from(
+                        n.early_data_header_name
+                            .as_deref()
+                            .unwrap_or("Sec-WebSocket-Protocol"),
+                    ),
+                );
             }
             m.insert(Value::from("ws-opts"), Value::Mapping(ws));
         }
@@ -268,7 +266,7 @@ fn node_to_proxy(n: &Node, name: &str) -> Value {
             if n.skip_cert_verify {
                 m.insert(Value::from("skip-cert-verify"), Value::from(true));
             }
-            insert_alpn(&mut m, &n.alpn);
+            insert_alpn(&mut m, n.alpn.as_deref());
             insert_transport(&mut m, n);
         }
         Protocol::Vmess => {
@@ -289,7 +287,7 @@ fn node_to_proxy(n: &Node, name: &str) -> Value {
             if n.skip_cert_verify {
                 m.insert(Value::from("skip-cert-verify"), Value::from(true));
             }
-            insert_alpn(&mut m, &n.alpn);
+            insert_alpn(&mut m, n.alpn.as_deref());
             insert_transport(&mut m, n);
         }
         Protocol::Trojan => {
@@ -313,7 +311,7 @@ fn node_to_proxy(n: &Node, name: &str) -> Value {
             if n.skip_cert_verify {
                 m.insert(Value::from("skip-cert-verify"), Value::from(true));
             }
-            insert_alpn(&mut m, &n.alpn);
+            insert_alpn(&mut m, n.alpn.as_deref());
             insert_transport(&mut m, n);
         }
         Protocol::Shadowsocks => {
@@ -340,7 +338,7 @@ fn node_to_proxy(n: &Node, name: &str) -> Value {
             if n.skip_cert_verify {
                 m.insert(Value::from("skip-cert-verify"), Value::from(true));
             }
-            insert_alpn(&mut m, &n.alpn);
+            insert_alpn(&mut m, n.alpn.as_deref());
         }
         Protocol::Tuic => {
             m.insert(Value::from("type"), Value::from("tuic"));
@@ -360,7 +358,7 @@ fn node_to_proxy(n: &Node, name: &str) -> Value {
             if n.skip_cert_verify {
                 m.insert(Value::from("skip-cert-verify"), Value::from(true));
             }
-            insert_alpn(&mut m, &n.alpn);
+            insert_alpn(&mut m, n.alpn.as_deref());
         }
         Protocol::Wireguard => {
             m.insert(Value::from("type"), Value::from("wireguard"));

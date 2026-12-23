@@ -35,7 +35,7 @@ impl SystemProxy {
             fs::write(&tmp, serde_json::to_vec_pretty(&current)?)?;
             fs::rename(&tmp, &self.backup_path)?;
         }
-        let mut overrides = vec![
+        let mut overrides = [
             "localhost",
             "127.*",
             "10.*",

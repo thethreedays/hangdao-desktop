@@ -63,10 +63,8 @@ pub fn download_and_verify(
     }
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120));
-    if let Some(proxy_url) = local_proxy_url {
-        if let Ok(proxy) = reqwest::Proxy::all(proxy_url) {
-            builder = builder.proxy(proxy);
-        }
+    if let Some(proxy) = local_proxy_url.and_then(|p| reqwest::Proxy::all(p).ok()) {
+        builder = builder.proxy(proxy);
     }
     let client = builder
         .build()

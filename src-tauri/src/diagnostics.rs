@@ -97,9 +97,7 @@ pub fn lookup_exit_ip(local_proxy_url: Option<&str>) -> AppResult<ExitInfo> {
 pub fn probe_tcp_local(port: u16) -> bool {
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
-    let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap_or_else(|_| {
-        SocketAddr::from(([127, 0, 0, 1], port))
-    });
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
 }
 

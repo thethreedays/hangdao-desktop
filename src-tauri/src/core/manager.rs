@@ -283,7 +283,7 @@ mod win_job {
     impl JobHandle {
         pub fn assign(&self, child: &Child) {
             unsafe {
-                let _ = AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE);
+                let _ = AssignProcessToJobObject(self.0, child.as_raw_handle());
             }
         }
     }

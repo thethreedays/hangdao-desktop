@@ -253,8 +253,7 @@ fn build_dns_server(tag: &str, raw: &str) -> Value {
             .trim_end_matches(']')
             .to_string();
         let p = u.port().unwrap_or(match sch.as_str() {
-            "tls" => 853,
-            "quic" => 853,
+            "tls" | "quic" => 853,
             _ => 443,
         });
         let pa = if u.path().is_empty() || u.path() == "/" {
@@ -307,10 +306,8 @@ fn wireguard_endpoint(n: &Node, tag: &str) -> Value {
     peer.insert("address".into(), json!(n.server));
     peer.insert("port".into(), json!(n.port));
     peer.insert("public_key".into(), json!(n.public_key.as_deref().unwrap_or("")));
-    if let Some(psk) = &n.short_id {
-        if !psk.is_empty() {
-            peer.insert("pre_shared_key".into(), json!(psk));
-        }
+    if let Some(psk) = n.short_id.as_deref().filter(|s| !s.is_empty()) {
+        peer.insert("pre_shared_key".into(), json!(psk));
     }
     peer.insert("allowed_ips".into(), json!(["0.0.0.0/0", "::/0"]));
     json!({
@@ -438,10 +435,8 @@ fn tls_obj(n: &Node) -> Value {
         let mut reality = Map::new();
         reality.insert("enabled".into(), json!(true));
         reality.insert("public_key".into(), json!(pbk));
-        if let Some(sid) = &n.short_id {
-            if !sid.is_empty() {
-                reality.insert("short_id".into(), json!(sid));
-            }
+        if let Some(sid) = n.short_id.as_deref().filter(|s| !s.is_empty()) {
+            reality.insert("short_id".into(), json!(sid));
         }
         tls.insert("reality".into(), Value::Object(reality));
     }
@@ -494,17 +489,15 @@ fn transport(n: &Node) -> Option<Value> {
                 .or_else(|| n.sni.clone())
                 .unwrap_or_else(|| n.server.clone());
             m.insert("headers".into(), json!({ "Host": host }));
-            if let Some(ed) = n.max_early_data {
-                if ed > 0 {
-                    m.insert("max_early_data".into(), json!(ed));
-                    m.insert(
-                        "early_data_header_name".into(),
-                        json!(n
-                            .early_data_header_name
-                            .as_deref()
-                            .unwrap_or("Sec-WebSocket-Protocol")),
-                    );
-                }
+            if let Some(ed) = n.max_early_data.filter(|&ed| ed > 0) {
+                m.insert("max_early_data".into(), json!(ed));
+                m.insert(
+                    "early_data_header_name".into(),
+                    json!(n
+                        .early_data_header_name
+                        .as_deref()
+                        .unwrap_or("Sec-WebSocket-Protocol")),
+                );
             }
             Some(Value::Object(m))
         }

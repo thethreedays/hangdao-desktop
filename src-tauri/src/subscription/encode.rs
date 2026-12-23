@@ -31,11 +31,9 @@ fn fmt_host(server: &str) -> String {
 
 fn path_with_ed(n: &Node) -> Option<String> {
     let base = n.path.clone().or_else(|| n.max_early_data.map(|_| "/".into()))?;
-    if let Some(ed) = n.max_early_data {
-        if ed > 0 && !base.contains("ed=") {
-            let sep = if base.contains('?') { '&' } else { '?' };
-            return Some(format!("{base}{sep}ed={ed}"));
-        }
+    if let Some(ed) = n.max_early_data.filter(|&ed| ed > 0 && !base.contains("ed=")) {
+        let sep = if base.contains('?') { '&' } else { '?' };
+        return Some(format!("{base}{sep}ed={ed}"));
     }
     Some(base)
 }
@@ -268,11 +266,7 @@ pub fn assert_share_allowed(node: &Node, raw_json: bool, chained: bool) -> AppRe
         return Err(AppError::Message("链式代理节点不可生成分享链接".into()));
     }
     if node.protocol == Protocol::Wireguard
-        && node
-            .private_key
-            .as_ref()
-            .map(|s| !s.is_empty())
-            .unwrap_or(false)
+        && node.private_key.as_deref().is_some_and(|s| !s.is_empty())
     {
         return Err(AppError::Message(
             "WireGuard 私钥禁止出现在二维码或分享链接中".into(),

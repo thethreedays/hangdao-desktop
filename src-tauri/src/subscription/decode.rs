@@ -18,12 +18,10 @@ pub fn decode_subscription_body(input: &str) -> String {
         .or_else(|_| STANDARD_NO_PAD.decode(&cleaned))
         .or_else(|_| URL_SAFE.decode(&cleaned))
         .or_else(|_| URL_SAFE_NO_PAD.decode(&cleaned));
-    if let Ok(bytes) = decoded {
-        if let Ok(text) = String::from_utf8(bytes) {
-            let inner = text.trim();
-            if inner.contains("://") || inner.contains("proxies:") || inner.starts_with('{') {
-                return text;
-            }
+    if let Some(text) = decoded.ok().and_then(|bytes| String::from_utf8(bytes).ok()) {
+        let inner = text.trim();
+        if inner.contains("://") || inner.contains("proxies:") || inner.starts_with('{') {
+            return text;
         }
     }
     trimmed.to_string()

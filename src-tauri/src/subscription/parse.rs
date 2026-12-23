@@ -169,13 +169,14 @@ fn split_ws_early_data(
             continue;
         }
         if let Some((k, v)) = pair.split_once('=') {
-            if k.eq_ignore_ascii_case("ed") {
-                if let Ok(n) = v.parse::<u32>() {
-                    if n > 0 {
-                        ed = Some(n.clamp(1, 4096));
-                        continue;
-                    }
-                }
+            let parsed = if k.eq_ignore_ascii_case("ed") {
+                v.parse::<u32>().ok().filter(|&n| n > 0)
+            } else {
+                None
+            };
+            if let Some(n) = parsed {
+                ed = Some(n.clamp(1, 4096));
+                continue;
             }
         }
         kept.push(pair);
@@ -412,7 +413,7 @@ fn parse_trojan(rest: &str) -> AppResult<Node> {
 fn parse_ss(rest: &str) -> AppResult<Node> {
     let (body, name) = split_name(rest);
     // Strip optional SIP002 ?plugin=... query suffix before splitting host:port.
-    let body_no_query = body.split_once('?').map(|(a, _)| a).unwrap_or(body);
+    let body_no_query = body.split('?').next().unwrap_or(body);
     let body_clean = body_no_query.trim_end_matches('/');
     if let Some((userinfo, hostport)) = body_clean.split_once('@') {
         let decoded = if userinfo.contains(':') {
@@ -447,7 +448,7 @@ fn ss_node(name: String, host: String, port: u16, method: &str, password: &str) 
 }
 
 fn split_host_port(s: &str) -> AppResult<(String, u16)> {
-    let clean = s.split_once('?').map(|(a, _)| a).unwrap_or(s).trim_end_matches('/');
+    let clean = s.split('?').next().unwrap_or(s).trim_end_matches('/');
     if let Some(rest) = clean.strip_prefix('[') {
         let (host, port) = rest
             .split_once("]:")

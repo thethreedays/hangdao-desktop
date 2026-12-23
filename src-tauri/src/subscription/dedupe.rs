@@ -20,8 +20,8 @@ pub fn incremental_merge(existing: &[Node], incoming: Vec<Node>) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::with_capacity(existing.len() + incoming.len());
     for n in existing {
         let key = n.fingerprint_key();
-        if !index_by_key.contains_key(&key) {
-            index_by_key.insert(key, out.len());
+        if let std::collections::hash_map::Entry::Vacant(e) = index_by_key.entry(key) {
+            e.insert(out.len());
             out.push(n.clone());
         }
     }
