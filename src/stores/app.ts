@@ -16,7 +16,7 @@ export const useAppStore = defineStore("app", () => {
   const theme = ref<"light" | "dark">("light");
   const locale = ref("zh");
   const speed = ref<number[]>(Array.from({ length: 24 }, () => 0));
-  const week = ref<number[]>([12, 18, 9, 22, 16, 28, 14]);
+  const week = ref<number[]>(Array.from({ length: 7 }, () => 0));
 
   const nodes = computed(() => snapshot.value?.nodes ?? []);
   const subscriptions = computed(() => snapshot.value?.subscriptions ?? []);
@@ -25,6 +25,21 @@ export const useAppStore = defineStore("app", () => {
 
   async function refresh() {
     snapshot.value = await getSnapshot();
+    const hist = snapshot.value?.traffic_history ?? [];
+    if (hist.length) {
+      const rates = hist.slice(-24).map(([, up, down]) => Math.round((up + down) / 1024));
+      speed.value = Array.from({ length: Math.max(0, 24 - rates.length) }, () => 0).concat(rates);
+    }
+  }
+
+  async function pollTraffic() {
+    try {
+      const sample = await call<{ up: number; down: number }>("get_traffic");
+      const kib = Math.round((sample.up + sample.down) / 1024);
+      speed.value = [...speed.value.slice(1), kib];
+    } catch {
+      // Ignore while core is stopped or in browser preview.
+    }
   }
 
   async function toggleProxy() {
@@ -82,6 +97,7 @@ export const useAppStore = defineStore("app", () => {
     flags,
     settings,
     refresh,
+    pollTraffic,
     toggleProxy,
     toggleTun,
     importText,

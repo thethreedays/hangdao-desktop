@@ -49,8 +49,17 @@ pub fn uninstall() -> Result<(), String> {
 }
 
 #[cfg(windows)]
+fn sc_cmd() -> Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = Command::new("sc");
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+#[cfg(windows)]
 fn query_windows() -> ServiceState {
-    let output = Command::new("sc").args(["query", SERVICE_NAME]).output();
+    let output = sc_cmd().args(["query", SERVICE_NAME]).output();
     match output {
         Ok(o) => {
             let text = String::from_utf8_lossy(&o.stdout);
@@ -71,7 +80,7 @@ fn query_windows() -> ServiceState {
 #[cfg(windows)]
 fn install_windows(exe_path: &str) -> Result<(), String> {
     let bin = format!("\"{exe_path}\" --service");
-    let status = Command::new("sc")
+    let status = sc_cmd()
         .args([
             "create",
             SERVICE_NAME,
@@ -87,14 +96,14 @@ fn install_windows(exe_path: &str) -> Result<(), String> {
     if !status.success() {
         return Err("sc create 失败".into());
     }
-    let _ = Command::new("sc").args(["start", SERVICE_NAME]).status();
+    let _ = sc_cmd().args(["start", SERVICE_NAME]).status();
     Ok(())
 }
 
 #[cfg(windows)]
 fn uninstall_windows() -> Result<(), String> {
-    let _ = Command::new("sc").args(["stop", SERVICE_NAME]).status();
-    let status = Command::new("sc")
+    let _ = sc_cmd().args(["stop", SERVICE_NAME]).status();
+    let status = sc_cmd()
         .args(["delete", SERVICE_NAME])
         .status()
         .map_err(|e| e.to_string())?;

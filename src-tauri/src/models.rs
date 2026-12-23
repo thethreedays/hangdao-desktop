@@ -77,18 +77,38 @@ pub struct Node {
     pub latency_ms: Option<u32>,
     #[serde(default)]
     pub region: Option<String>,
+    #[serde(default)]
+    pub ech: Option<String>,
+    #[serde(default)]
+    pub fragment: bool,
+    #[serde(default)]
+    pub max_early_data: Option<u32>,
+    #[serde(default)]
+    pub early_data_header_name: Option<String>,
+    #[serde(default)]
+    pub service_name: Option<String>,
+    #[serde(default)]
+    pub packet_encoding: Option<String>,
 }
 
 impl Node {
     pub fn fingerprint_key(&self) -> String {
         format!(
-            "{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.protocol.as_str(),
             self.server.to_ascii_lowercase(),
             self.port,
-            self.uuid.clone().unwrap_or_default(),
-            self.password.clone().unwrap_or_default(),
-            self.sni.clone().unwrap_or_default()
+            self.uuid.as_deref().unwrap_or_default(),
+            self.password.as_deref().unwrap_or_default(),
+            self.sni.as_deref().unwrap_or_default().to_ascii_lowercase(),
+            self.network.as_deref().unwrap_or_default().to_ascii_lowercase(),
+            self.path.as_deref().unwrap_or_default(),
+            self.host.as_deref().unwrap_or_default().to_ascii_lowercase(),
+            self.alpn.as_deref().unwrap_or_default().to_ascii_lowercase(),
+            self.flow.as_deref().unwrap_or_default(),
+            self.public_key.as_deref().unwrap_or_default(),
+            self.short_id.as_deref().unwrap_or_default(),
+            self.ech.as_deref().unwrap_or_default().to_ascii_lowercase(),
         )
     }
 }

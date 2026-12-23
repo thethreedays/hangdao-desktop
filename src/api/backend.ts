@@ -53,6 +53,9 @@ export interface Snapshot {
   logs: string[];
   service: { installed: boolean; running: boolean; message: string };
   unload_webview: boolean;
+  locked: boolean;
+  has_lock: boolean;
+  traffic_history: [number, number, number][];
 }
 
 const fallback: Snapshot = {
@@ -78,6 +81,9 @@ const fallback: Snapshot = {
   logs: [],
   service: { installed: false, running: false, message: "preview" },
   unload_webview: true,
+  locked: false,
+  has_lock: false,
+  traffic_history: [],
 };
 
 function inTauri(): boolean {

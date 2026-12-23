@@ -5,15 +5,22 @@ use crate::protocol::{IpcRequest, IpcResponse};
 use crate::protocol::PIPE_NAME;
 use crate::runtime::ServiceRuntime;
 use std::io::{BufRead, BufReader, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub fn serve_loop(runtime: &ServiceRuntime) -> std::io::Result<()> {
+    let stop = Arc::new(AtomicBool::new(false));
+    serve_loop_until(runtime, stop)
+}
+
+pub fn serve_loop_until(runtime: &ServiceRuntime, stop: Arc<AtomicBool>) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        windows_pipe::serve(runtime)
+        windows_pipe::serve(runtime, stop)
     }
     #[cfg(not(windows))]
     {
-        unix_sock::serve(runtime)
+        unix_sock::serve(runtime, stop)
     }
 }
 
@@ -36,17 +43,25 @@ mod unix_sock {
 
     pub const SOCK_PATH: &str = "/tmp/hangxian-service.sock";
 
-    pub fn serve(runtime: &ServiceRuntime) -> std::io::Result<()> {
+    pub fn serve(runtime: &ServiceRuntime, stop: Arc<AtomicBool>) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::remove_file(SOCK_PATH);
         let listener = UnixListener::bind(SOCK_PATH)?;
-        for stream in listener.incoming() {
-            match stream {
-                Ok(s) => {
+        let _ = std::fs::set_permissions(SOCK_PATH, std::fs::Permissions::from_mode(0o600));
+        listener.set_nonblocking(true)?;
+        while !stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((s, _)) => {
+                    let _ = s.set_nonblocking(false);
                     let _ = handle_stream(runtime, s);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
                 Err(_) => continue,
             }
         }
+        let _ = std::fs::remove_file(SOCK_PATH);
         Ok(())
     }
 
@@ -69,7 +84,8 @@ mod windows_pipe {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, ERROR_BROKEN_PIPE, ERROR_MORE_DATA,
+        ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -78,48 +94,67 @@ mod windows_pipe {
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-        PIPE_TYPE_BYTE, PIPE_WAIT,
+        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
+    struct OwnedSecurityDescriptor(PSECURITY_DESCRIPTOR);
+    impl Drop for OwnedSecurityDescriptor {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    LocalFree(self.0);
+                }
+            }
+        }
+    }
+
     /// 仅 SYSTEM、Administrators 与交互用户可读写该管道，拒绝 Everyone。
-    fn security_attrs() -> SECURITY_ATTRIBUTES {
+    /// 若 SDDL 解析失败则返回 Err，绝不退回空 DACL。
+    fn security_attrs() -> std::io::Result<(SECURITY_ATTRIBUTES, OwnedSecurityDescriptor)> {
         let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)");
         let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
-        unsafe {
+        let ok = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl.as_ptr(),
                 SDDL_REVISION_1,
                 &mut sd,
                 ptr::null_mut(),
-            );
+            )
+        };
+        if ok == 0 || sd.is_null() {
+            return Err(std::io::Error::last_os_error());
         }
-        SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: sd,
-            bInheritHandle: 0,
-        }
+        Ok((
+            SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd,
+                bInheritHandle: 0,
+            },
+            OwnedSecurityDescriptor(sd),
+        ))
     }
 
-    pub fn serve(runtime: &ServiceRuntime) -> std::io::Result<()> {
+    pub fn serve(runtime: &ServiceRuntime, stop: Arc<AtomicBool>) -> std::io::Result<()> {
         let name = wide(PIPE_NAME);
-        loop {
-            let sa = security_attrs();
+        while !stop.load(Ordering::Relaxed) {
+            let (sa, _sd_guard) = security_attrs()?;
             let handle = unsafe {
                 CreateNamedPipeW(
                     name.as_ptr(),
                     PIPE_ACCESS_DUPLEX,
                     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                    1,
+                    PIPE_UNLIMITED_INSTANCES,
                     64 * 1024,
                     64 * 1024,
                     0,
                     &sa,
                 )
             };
+            drop(_sd_guard);
             if handle == INVALID_HANDLE_VALUE {
                 return Err(std::io::Error::last_os_error());
             }
@@ -131,30 +166,55 @@ mod windows_pipe {
                     continue;
                 }
             }
-            let _ = talk(runtime, handle);
+            if !stop.load(Ordering::Relaxed) {
+                let _ = talk(runtime, handle);
+            }
             unsafe {
                 DisconnectNamedPipe(handle);
                 CloseHandle(handle);
             }
         }
+        Ok(())
     }
 
     fn talk(runtime: &ServiceRuntime, handle: HANDLE) -> std::io::Result<()> {
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut read = 0u32;
-        let ok = unsafe {
-            ReadFile(
-                handle,
-                buf.as_mut_ptr(),
-                buf.len() as u32,
-                &mut read,
-                ptr::null_mut(),
-            )
-        };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error());
+        const MAX_REQ_BYTES: usize = 128 * 1024;
+        let mut collected = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            let mut read = 0u32;
+            let ok = unsafe {
+                ReadFile(
+                    handle,
+                    chunk.as_mut_ptr(),
+                    chunk.len() as u32,
+                    &mut read,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                if err == ERROR_MORE_DATA {
+                    collected.extend_from_slice(&chunk[..read as usize]);
+                    if collected.len() >= MAX_REQ_BYTES {
+                        break;
+                    }
+                    continue;
+                }
+                if err == ERROR_BROKEN_PIPE && !collected.is_empty() {
+                    break;
+                }
+                return Err(std::io::Error::from_raw_os_error(err as i32));
+            }
+            if read == 0 {
+                break;
+            }
+            collected.extend_from_slice(&chunk[..read as usize]);
+            if collected.contains(&b'\n') || collected.len() >= MAX_REQ_BYTES {
+                break;
+            }
         }
-        let line = String::from_utf8_lossy(&buf[..read as usize]);
+        let line = String::from_utf8_lossy(&collected);
         let resp = handle_line(runtime, line.trim());
         let bytes = format!("{resp}\n");
         let mut written = 0u32;

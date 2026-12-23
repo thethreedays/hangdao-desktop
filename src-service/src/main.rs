@@ -96,11 +96,18 @@ fn hangxian_service_main(_args: Vec<std::ffi::OsString>) {
     let (data, cores) = default_roots();
     let _ = std::fs::create_dir_all(&data);
     let _ = std::fs::create_dir_all(&cores);
+    let runtime = std::sync::Arc::new(ServiceRuntime::new(data, cores));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let rt_thread = std::sync::Arc::clone(&runtime);
+    let stop_thread = std::sync::Arc::clone(&stop);
     std::thread::spawn(move || {
-        let runtime = ServiceRuntime::new(data, cores);
-        let _ = serve_loop(&runtime);
+        let _ = hangxian_service::pipe::serve_loop_until(&rt_thread, stop_thread);
     });
     let _ = shutdown_rx.recv();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    runtime.stop_child();
+    // Unblock pending ConnectNamedPipe with a quick self-ping.
+    let _ = hangxian_service::pipe::client_roundtrip(r#"{"cmd":"ping"}"#);
     let _ = status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
         current_state: ServiceState::Stopped,

@@ -43,7 +43,46 @@ async function pasteImport() {
 
 async function testOne(name: string) {
   try {
-    await call("test_latency", { name });
+    await call<number>("test_latency", { name });
+    await store.refresh();
+    store.error = "";
+  } catch (e) {
+    store.error = String(e);
+  }
+}
+
+async function selectOne(name: string) {
+  try {
+    await call("select_node", { name });
+    await store.refresh();
+    store.error = "";
+  } catch (e) {
+    store.error = String(e);
+  }
+}
+
+async function togglePin(id: string, current?: boolean) {
+  try {
+    await call("pin_node", { id, pinned: !current });
+    await store.refresh();
+  } catch (e) {
+    store.error = String(e);
+  }
+}
+
+async function toggleFavorite(id: string, current?: boolean) {
+  try {
+    await call("favorite_node", { id, favorite: !current });
+    await store.refresh();
+  } catch (e) {
+    store.error = String(e);
+  }
+}
+
+async function removeNode(id: string) {
+  try {
+    await call("delete_node", { id });
+    await store.refresh();
   } catch (e) {
     store.error = String(e);
   }
@@ -100,8 +139,12 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
             <td class="muted">{{ n.server }}:{{ n.port }}</td>
             <td :class="store.latencyClass(n.latency_ms)">{{ n.latency_ms ?? "—" }}</td>
             <td>
+              <button class="btn ghost" @click="selectOne(n.name)">{{ store.flags?.selected_node === n.name ? "已选" : "选择" }}</button>
+              <button class="btn ghost" @click="togglePin(n.id, n.pinned)">{{ n.pinned ? "取消置顶" : "置顶" }}</button>
+              <button class="btn ghost" @click="toggleFavorite(n.id, n.favorite)">{{ n.favorite ? "取消收藏" : "收藏" }}</button>
               <button class="btn ghost" @click="testOne(n.name)">{{ t("latency") }}</button>
               <button class="btn ghost" @click="openShare(n.id)">{{ t("share") }}</button>
+              <button class="btn ghost" @click="removeNode(n.id)">删除</button>
             </td>
           </tr>
         </tbody>

@@ -24,6 +24,9 @@ pub fn is_encrypted_dns(server: &str) -> bool {
 }
 
 pub fn reject_plaintext_dns(servers: &[String]) -> AppResult<()> {
+    if servers.is_empty() {
+        return Err(AppError::PlaintextDns("DNS 服务器列表不能为空".into()));
+    }
     for s in servers {
         if !is_encrypted_dns(s) {
             return Err(AppError::PlaintextDns(s.clone()));
@@ -53,6 +56,7 @@ mod tests {
         assert!(!is_encrypted_dns("udp://1.1.1.1"));
         assert!(!is_encrypted_dns("tcp://8.8.8.8"));
         assert!(reject_plaintext_dns(&["8.8.8.8".into()]).is_err());
+        assert!(reject_plaintext_dns(&[]).is_err());
     }
 
     #[test]

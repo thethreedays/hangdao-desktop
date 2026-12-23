@@ -24,12 +24,50 @@ impl SystemProxy {
         }
     }
 
-    pub fn enable(&self, host: &str, port: u16) -> AppResult<()> {
+    pub fn has_backup(&self) -> bool {
+        self.backup_path.exists()
+    }
+
+    pub fn enable(&self, host: &str, port: u16, extra_bypass: &[String]) -> AppResult<()> {
         let current = read_current()?;
         if !self.backup_path.exists() {
-            fs::write(&self.backup_path, serde_json::to_vec_pretty(&current)?)?;
+            let tmp = self.backup_path.with_extension("tmp");
+            fs::write(&tmp, serde_json::to_vec_pretty(&current)?)?;
+            fs::rename(&tmp, &self.backup_path)?;
         }
-        apply(true, &format!("{host}:{port}"), "localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;<local>")?;
+        let mut overrides = vec![
+            "localhost",
+            "127.*",
+            "10.*",
+            "172.16.*",
+            "172.17.*",
+            "172.18.*",
+            "172.19.*",
+            "172.20.*",
+            "172.21.*",
+            "172.22.*",
+            "172.23.*",
+            "172.24.*",
+            "172.25.*",
+            "172.26.*",
+            "172.27.*",
+            "172.28.*",
+            "172.29.*",
+            "172.30.*",
+            "172.31.*",
+            "192.168.*",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+        for d in extra_bypass {
+            let trimmed = d.trim();
+            if !trimmed.is_empty() {
+                overrides.push(trimmed.to_string());
+            }
+        }
+        overrides.push("<local>".into());
+        apply(true, &format!("{host}:{port}"), &overrides.join(";"))?;
         Ok(())
     }
 
@@ -88,6 +126,17 @@ mod windows_impl {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
+    struct RegKeyGuard(*mut core::ffi::c_void);
+    impl Drop for RegKeyGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    RegCloseKey(self.0);
+                }
+            }
+        }
+    }
+
     pub fn read() -> AppResult<ProxySnapshot> {
         unsafe {
             let mut hkey = std::ptr::null_mut();
@@ -95,10 +144,10 @@ mod windows_impl {
             if st != 0 {
                 return Err(AppError::Message("无法打开 Internet Settings".into()));
             }
+            let _guard = RegKeyGuard(hkey);
             let enable = read_dword(hkey, "ProxyEnable").unwrap_or(0);
             let server = read_sz(hkey, "ProxyServer").unwrap_or_default();
             let override_list = read_sz(hkey, "ProxyOverride").unwrap_or_default();
-            RegCloseKey(hkey);
             Ok(ProxySnapshot {
                 enable,
                 server,
@@ -114,10 +163,10 @@ mod windows_impl {
             if st != 0 {
                 return Err(AppError::Message("无法写入系统代理".into()));
             }
+            let _guard = RegKeyGuard(hkey);
             write_dword(hkey, "ProxyEnable", if enable { 1 } else { 0 })?;
             write_sz(hkey, "ProxyServer", server)?;
             write_sz(hkey, "ProxyOverride", override_list)?;
-            RegCloseKey(hkey);
             InternetSetOptionW(std::ptr::null_mut(), INTERNET_OPTION_SETTINGS_CHANGED, std::ptr::null_mut(), 0);
             InternetSetOptionW(std::ptr::null_mut(), INTERNET_OPTION_REFRESH, std::ptr::null_mut(), 0);
         }
@@ -170,10 +219,8 @@ mod windows_impl {
             return None;
         }
         let u16s: Vec<u16> = buf
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes(*c))
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .take_while(|c| *c != 0)
             .collect();
         Some(String::from_utf16_lossy(&u16s))
@@ -215,7 +262,7 @@ mod tests {
     fn linux_stub_enable_disable_does_not_crash() {
         let dir = tempfile::tempdir().unwrap();
         let p = SystemProxy::new(dir.path());
-        p.enable("127.0.0.1", 7890).unwrap();
+        p.enable("127.0.0.1", 7890, &["corp.local".into()]).unwrap();
         p.disable_restore().unwrap();
     }
 }

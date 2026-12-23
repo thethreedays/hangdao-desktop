@@ -91,17 +91,31 @@ fn send(payload: &str) -> AppResult<String> {
     #[cfg(windows)]
     {
         use std::fs::OpenOptions;
-        let mut f = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(PIPE_NAME)
-            .map_err(|_| AppError::Message("无法连接提权服务".into()))?;
-        f.write_all(payload.as_bytes())?;
-        f.write_all(b"\n")?;
-        let mut reader = BufReader::new(f);
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        Ok(line)
+        let mut last_err = None;
+        for attempt in 0..5 {
+            match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+                Ok(mut f) => {
+                    f.write_all(payload.as_bytes())?;
+                    f.write_all(b"\n")?;
+                    let mut reader = BufReader::new(f);
+                    let mut line = String::new();
+                    reader.read_line(&mut line)?;
+                    return Ok(line);
+                }
+                Err(e) if e.raw_os_error() == Some(231) && attempt < 4 => {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(60 * (attempt + 1)));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        Err(AppError::Message(format!(
+            "无法连接提权服务: {}",
+            last_err.map(|e| e.to_string()).unwrap_or_default()
+        )))
     }
     #[cfg(not(windows))]
     {

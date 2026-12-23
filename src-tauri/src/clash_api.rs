@@ -75,8 +75,29 @@ impl ClashClient {
         Ok(())
     }
 
+    fn delete(&self, path: &str) -> AppResult<()> {
+        let resp = self
+            .http
+            .delete(format!("{}{path}", self.base))
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|e| AppError::Network(redact(&e.to_string())))?;
+        if !resp.status().is_success() {
+            return Err(AppError::Network(format!("Clash API {}", resp.status())));
+        }
+        Ok(())
+    }
+
     pub fn version(&self) -> AppResult<Value> {
         self.get("/version")
+    }
+
+    pub fn close_connection(&self, id: &str) -> AppResult<()> {
+        self.delete(&format!("/connections/{}", urlencoding::encode(id)))
+    }
+
+    pub fn close_all_connections(&self) -> AppResult<()> {
+        self.delete("/connections")
     }
 
     pub fn traffic(&self) -> AppResult<TrafficSample> {

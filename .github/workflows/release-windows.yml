@@ -47,11 +47,11 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
+          New-Item -ItemType Directory -Force -Path dist-portable/cores | Out-Null
           Copy-Item src-tauri/target/release/hangxian-desktop.exe dist-portable/ -ErrorAction SilentlyContinue
           Copy-Item src-tauri/target/release/航道.exe dist-portable/ -ErrorAction SilentlyContinue
           Copy-Item src-service/target/release/hangxian-service.exe dist-portable/
-          Copy-Item src-tauri/resources/cores/sing-box.exe dist-portable/
+          Copy-Item src-tauri/resources/cores/sing-box.exe dist-portable/cores/
           Copy-Item src-tauri/resources/cores-manifest.json dist-portable/
           Compress-Archive -Path dist-portable/* -DestinationPath hangxian-desktop-portable.zip -Force
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null

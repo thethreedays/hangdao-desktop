@@ -63,6 +63,8 @@ pub fn run() {
             commands::select_node,
             commands::test_latency,
             commands::get_connections,
+            commands::close_connection,
+            commands::close_all_connections,
             commands::get_traffic,
             commands::share_node,
             commands::update_settings,
@@ -74,9 +76,11 @@ pub fn run() {
             commands::set_unload_webview,
             commands::duress_wipe,
             commands::set_app_lock,
+            commands::set_duress_password,
             commands::unlock_app,
             commands::pin_node,
             commands::favorite_node,
+            commands::delete_node,
             commands::add_manual_node,
         ])
         .build(tauri::generate_context!())
@@ -98,9 +102,13 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&proxy, &tun, &show, &quit])?;
 
-    let _tray = TrayIconBuilder::new()
+    let mut tray_builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("航道")
+        .tooltip("航道");
+    if let Some(icon) = app.default_window_icon() {
+        tray_builder = tray_builder.icon(icon.clone());
+    }
+    let _tray = tray_builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle_proxy" => {
                 if let Some(state) = app.try_state::<AppState>() {
@@ -147,5 +155,6 @@ fn recreate_main(app: &tauri::AppHandle) {
     let _ = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("航道")
         .inner_size(1120.0, 760.0)
+        .min_inner_size(880.0, 600.0)
         .build();
 }

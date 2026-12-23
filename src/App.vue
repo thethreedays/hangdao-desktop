@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/app";
+import { call } from "./api/backend";
 import HomeView from "./views/HomeView.vue";
 import NodesView from "./views/NodesView.vue";
 import SubsView from "./views/SubsView.vue";
@@ -13,6 +14,24 @@ import LogsView from "./views/LogsView.vue";
 const store = useAppStore();
 const { t, locale } = useI18n();
 const page = ref("home");
+const unlockPw = ref("");
+const unlockErr = ref("");
+let trafficTimer: ReturnType<typeof setInterval> | null = null;
+
+async function doUnlock() {
+  try {
+    const ok = await call<boolean>("unlock_app", { password: unlockPw.value });
+    unlockPw.value = "";
+    if (ok) {
+      unlockErr.value = "";
+      await store.refresh();
+    } else {
+      unlockErr.value = "密码错误";
+    }
+  } catch (e) {
+    unlockErr.value = String(e);
+  }
+}
 
 onMounted(async () => {
   store.applyTheme();
@@ -21,6 +40,13 @@ onMounted(async () => {
   } catch {
     /* 浏览器预览可忽略 */
   }
+  trafficTimer = setInterval(() => {
+    if (!store.snapshot?.locked) void store.pollTraffic();
+  }, 2000);
+});
+
+onUnmounted(() => {
+  if (trafficTimer) clearInterval(trafficTimer);
 });
 
 watch(
@@ -53,7 +79,17 @@ watch(
       <button class="nav-btn" :class="{ active: page === 'logs' }" @click="page = 'logs'">{{ t("logs") }}</button>
       <button class="nav-btn" :class="{ active: page === 'settings' }" @click="page = 'settings'">{{ t("settings") }}</button>
     </aside>
-    <main class="main">
+    <main class="main" v-if="store.snapshot?.locked">
+      <section class="card" style="max-width:360px; margin:80px auto">
+        <h2>航道已锁定</h2>
+        <input type="password" v-model="unlockPw" placeholder="输入解锁或胁迫密码" @keyup.enter="doUnlock" />
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn primary" @click="doUnlock">解锁</button>
+        </div>
+        <p v-if="unlockErr" class="muted">{{ unlockErr }}</p>
+      </section>
+    </main>
+    <main class="main" v-else>
       <HomeView v-if="page === 'home'" />
       <NodesView v-else-if="page === 'nodes'" />
       <SubsView v-else-if="page === 'subs'" />

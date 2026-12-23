@@ -12,6 +12,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8] = b"HXVAULT1";
+const BACKUP_MAGIC_V2: &[u8] = b"HXBACK2";
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, bytes)?;
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct VaultData {
@@ -51,7 +65,7 @@ impl Vault {
         let mut out = Vec::from(MAGIC);
         out.extend_from_slice(&nonce_bytes);
         out.extend_from_slice(&ciphertext);
-        fs::write(&self.path, out)?;
+        atomic_write(&self.path, &out)?;
         Ok(())
     }
 
@@ -91,10 +105,7 @@ impl Vault {
         let mut key = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut key);
         let wrapped = wrap_key(&key)?;
-        if let Some(parent) = self.key_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&self.key_path, wrapped)?;
+        atomic_write(&self.key_path, &wrapped)?;
         restrict_permissions(&self.key_path);
         Ok(key)
     }
@@ -224,9 +235,12 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 }
 
 pub fn backup_encrypt(data: &VaultData, password: &str) -> AppResult<Vec<u8>> {
+    let mut salt = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut salt);
     let mut key = [0u8; 32];
-    let digest = Sha256::digest(password.as_bytes());
-    key.copy_from_slice(&digest);
+    Argon2::default()
+        .hash_password_into(password.as_bytes(), &salt, &mut key)
+        .map_err(|e| AppError::Vault(e.to_string()))?;
     let mut nonce_bytes = [0u8; 12];
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| AppError::Vault(e.to_string()))?;
@@ -234,10 +248,46 @@ pub fn backup_encrypt(data: &VaultData, password: &str) -> AppResult<Vec<u8>> {
     let ct = cipher
         .encrypt(Nonce::from_slice(&nonce_bytes), pt.as_ref())
         .map_err(|_| AppError::Vault("备份加密失败".into()))?;
-    let mut out = b"HXBACK1".to_vec();
+    let mut out = BACKUP_MAGIC_V2.to_vec();
+    out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&ct);
     Ok(out)
+}
+
+pub fn backup_decrypt(blob: &[u8], password: &str) -> AppResult<VaultData> {
+    if let Some(rest) = blob.strip_prefix(BACKUP_MAGIC_V2) {
+        if rest.len() < 16 + 12 + 16 {
+            return Err(AppError::Vault("备份文件损坏".into()));
+        }
+        let salt = &rest[..16];
+        let nonce = &rest[16..28];
+        let ct = &rest[28..];
+        let mut key = [0u8; 32];
+        Argon2::default()
+            .hash_password_into(password.as_bytes(), salt, &mut key)
+            .map_err(|e| AppError::Vault(e.to_string()))?;
+        let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| AppError::Vault(e.to_string()))?;
+        let pt = cipher
+            .decrypt(Nonce::from_slice(nonce), ct)
+            .map_err(|_| AppError::Vault("备份密码错误或文件已损坏".into()))?;
+        return Ok(serde_json::from_slice(&pt)?);
+    }
+    if let Some(rest) = blob.strip_prefix(b"HXBACK1") {
+        if rest.len() < 12 + 16 {
+            return Err(AppError::Vault("备份文件损坏".into()));
+        }
+        let nonce = &rest[..12];
+        let ct = &rest[12..];
+        let digest = Sha256::digest(password.as_bytes());
+        let cipher =
+            Aes256Gcm::new_from_slice(&digest).map_err(|e| AppError::Vault(e.to_string()))?;
+        let pt = cipher
+            .decrypt(Nonce::from_slice(nonce), ct)
+            .map_err(|_| AppError::Vault("备份密码错误或文件已损坏".into()))?;
+        return Ok(serde_json::from_slice(&pt)?);
+    }
+    Err(AppError::Vault("不支持的备份格式".into()))
 }
 
 #[cfg(test)]
@@ -261,5 +311,10 @@ mod tests {
         assert_eq!(loaded.nodes_json, data.nodes_json);
         assert!(verify_password("secret-lock", loaded.lock_hash.as_ref().unwrap()));
         assert!(!verify_password("wrong", loaded.lock_hash.as_ref().unwrap()));
+        let enc = backup_encrypt(&data, "bk-pass").unwrap();
+        assert!(enc.starts_with(BACKUP_MAGIC_V2));
+        let dec = backup_decrypt(&enc, "bk-pass").unwrap();
+        assert_eq!(dec.nodes_json, data.nodes_json);
+        assert!(backup_decrypt(&enc, "wrong").is_err());
     }
 }
