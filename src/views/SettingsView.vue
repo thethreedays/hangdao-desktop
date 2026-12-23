@@ -8,6 +8,9 @@ const store = useAppStore();
 const { t } = useI18n();
 const lockPassword = ref("");
 const duressPassword = ref("");
+const serviceBusy = ref(false);
+const serviceInstalled = computed(() => !!store.snapshot?.service.installed);
+const serviceRunning = computed(() => !!store.snapshot?.service.running);
 
 const dnsText = computed({
   get: () => store.settings?.dns_servers.join("\n") ?? "",
@@ -73,11 +76,38 @@ async function switchCore(core: "sing-box" | "mihomo") {
   }
 }
 
-async function downloadMihomo() {
+async function downloadCore(core: "sing-box" | "mihomo") {
   try {
-    await call("download_core", { core: "mihomo" });
+    await call("download_core", { core });
+    store.error = "";
   } catch (e) {
     store.error = String(e);
+  }
+}
+
+async function installService() {
+  serviceBusy.value = true;
+  try {
+    await call("install_service");
+    store.error = "";
+    await store.refresh();
+  } catch (e) {
+    store.error = String(e);
+  } finally {
+    serviceBusy.value = false;
+  }
+}
+
+async function uninstallService() {
+  serviceBusy.value = true;
+  try {
+    await call("uninstall_service");
+    store.error = "";
+    await store.refresh();
+  } catch (e) {
+    store.error = String(e);
+  } finally {
+    serviceBusy.value = false;
   }
 }
 </script>
@@ -122,7 +152,32 @@ async function downloadMihomo() {
             <button :class="{ active: store.flags?.core === 'sing-box' }" @click="switchCore('sing-box')">sing-box 1.14.9</button>
             <button :class="{ active: store.flags?.core === 'mihomo' }" @click="switchCore('mihomo')">mihomo</button>
           </div>
-          <button class="btn" @click="downloadMihomo">下载并校验 mihomo</button>
+          <div class="toolbar">
+            <button class="btn" @click="downloadCore('sing-box')">下载并校验 sing-box 1.14.9</button>
+            <button class="btn" @click="downloadCore('mihomo')">下载并校验 mihomo</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stack-sm">
+        <div class="toolbar-between">
+          <div>
+            <div class="toggle-title-row">
+              <h3 class="card-section-title" style="margin: 0">TUN 提权服务</h3>
+              <span class="badge" :class="{ good: serviceRunning, warn: serviceInstalled && !serviceRunning }">
+                {{ serviceRunning ? "运行中" : serviceInstalled ? "已安装" : "未安装" }}
+              </span>
+            </div>
+            <p class="small muted">{{ store.snapshot?.service.message || "安装一次后，开启 TUN 无需重复 UAC 授权。" }}</p>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" :disabled="serviceBusy" @click="installService">
+              {{ serviceInstalled ? "重新安装服务" : "安装提权服务" }}
+            </button>
+            <button v-if="serviceInstalled" class="btn danger" :disabled="serviceBusy" @click="uninstallService">
+              卸载服务
+            </button>
+          </div>
         </div>
       </section>
 

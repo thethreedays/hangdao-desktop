@@ -36,7 +36,11 @@
       "icons/tray.png",
       "icons/icon.ico"
     ],
-    "resources": ["resources/cores-manifest.json"],
+    "resources": [
+      "resources/cores-manifest.json",
+      "resources/cores/*",
+      "resources/service/*"
+    ],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

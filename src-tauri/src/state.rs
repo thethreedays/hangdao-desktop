@@ -105,6 +105,9 @@ impl AppState {
     }
 
     pub fn clash(&self) -> Option<ClashClient> {
+        if !self.cores.is_alive() {
+            return None;
+        }
         let port = self.settings.lock().clash_port;
         ClashClient::new(port, self.clash_secret.lock().clone()).ok()
     }

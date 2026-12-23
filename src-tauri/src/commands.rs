@@ -84,7 +84,7 @@ fn import_text_inner(
     subscription_id: Option<String>,
 ) -> Result<usize, String> {
     let mut nodes = parse_any(text).map_err(|e| e.to_string())?;
-    let count = {
+    let (count, first_name) = {
         let mut guard = state.nodes.lock();
         let merged = if let Some(id) = subscription_id {
             replace_subscription_nodes(&guard, &id, nodes)
@@ -94,12 +94,22 @@ fn import_text_inner(
             }
             crate::subscription::dedupe::incremental_merge(&guard, nodes)
         };
+        let first = merged.first().map(|n| n.name.clone());
         let len = merged.len();
         *guard = merged;
-        len
+        (len, first)
     };
+    {
+        let mut flags = state.flags.lock();
+        if flags.selected_node.is_none() {
+            flags.selected_node = first_name;
+        }
+    }
     state.persist();
     state.push_log(format!("导入节点完成，当前 {count} 个"));
+    if state.cores.is_alive() {
+        let _ = restart_core(state);
+    }
     Ok(count)
 }
 
@@ -303,14 +313,20 @@ pub async fn select_node(state: State<'_, AppState>, name: String) -> Result<(),
             CoreKind::SingBox => "proxy",
             CoreKind::Mihomo => "PROXY",
         };
-        let sel = name;
+        let sel = name.clone();
         let res = tauri::async_runtime::spawn_blocking(move || c.select(group, &sel))
             .await
             .map_err(|e| e.to_string())?;
-        if let Err(e) = res {
-            state.push_log(format!("切换节点失败: {e}"));
-            return Err(e.to_string());
+        if let Err(first_err) = res {
+            // Core may be running a stale config before the node was imported; restart once with the updated config.
+            if let Err(restart_err) = restart_core(&state) {
+                state.push_log(format!("切换节点失败: {first_err}; 重启内核失败: {restart_err}"));
+                return Err(format!("切换节点失败: {first_err}"));
+            }
+            state.push_log(format!("已通过重启内核切换节点: {name}"));
         }
+    } else {
+        state.push_log(format!("已选择节点: {name}（启动代理后生效）"));
     }
     Ok(())
 }
@@ -318,6 +334,13 @@ pub async fn select_node(state: State<'_, AppState>, name: String) -> Result<(),
 #[tauri::command]
 pub async fn test_latency(state: State<'_, AppState>, name: String) -> Result<u32, String> {
     ensure_unlocked(&state)?;
+    if !state.cores.is_alive() {
+        if state.nodes.lock().is_empty() {
+            return Err("暂无节点可测速".into());
+        }
+        ensure_core_running(&state)?;
+        wait_clash_ready(&state)?;
+    }
     let c = state.clash().ok_or_else(|| "Clash API 不可用".to_string())?;
     let probe_name = name.clone();
     let ms = tauri::async_runtime::spawn_blocking(move || {
@@ -339,7 +362,9 @@ pub async fn test_latency(state: State<'_, AppState>, name: String) -> Result<u3
 #[tauri::command]
 pub async fn get_connections(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     ensure_unlocked(&state)?;
-    let c = state.clash().ok_or_else(|| "Clash API 不可用".to_string())?;
+    let Some(c) = state.clash() else {
+        return Ok(serde_json::json!({ "connections": [] }));
+    };
     tauri::async_runtime::spawn_blocking(move || c.connections().map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
@@ -646,11 +671,44 @@ pub fn add_manual_node(state: State<'_, AppState>, node: Node) -> Result<(), Str
     Ok(())
 }
 
+#[tauri::command]
+pub async fn install_service(state: State<'_, AppState>) -> Result<service::ServiceStatus, String> {
+    ensure_unlocked(&state)?;
+    let status = tauri::async_runtime::spawn_blocking(service::install_elevated)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    state.push_log(format!("提权服务安装结果: {}", status.message));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn uninstall_service(state: State<'_, AppState>) -> Result<service::ServiceStatus, String> {
+    ensure_unlocked(&state)?;
+    let status = tauri::async_runtime::spawn_blocking(service::uninstall_elevated)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    state.push_log(format!("提权服务卸载结果: {}", status.message));
+    Ok(status)
+}
+
 fn ensure_core_running(state: &AppState) -> Result<(), String> {
     if !state.cores.is_alive() {
         restart_core(state)?;
     }
     Ok(())
+}
+
+fn wait_clash_ready(state: &AppState) -> Result<(), String> {
+    let port = state.settings.lock().clash_port;
+    for _ in 0..15 {
+        if probe_tcp_local(port) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(format!("等待 Clash API (127.0.0.1:{port}) 就绪超时"))
 }
 
 fn restart_core(state: &AppState) -> Result<(), String> {
@@ -675,5 +733,7 @@ fn restart_core(state: &AppState) -> Result<(), String> {
                 clash_secret: &secret,
             },
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = wait_clash_ready(state);
+    Ok(())
 }

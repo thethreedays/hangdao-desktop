@@ -3,6 +3,7 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 
 #[cfg_attr(not(windows), allow(dead_code))]
 const PIPE_NAME: &str = r"\\.\pipe\hangxian-service";
@@ -32,6 +33,90 @@ struct Resp {
     ok: bool,
     message: String,
     running: Option<bool>,
+}
+
+pub fn find_service_exe() -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) {
+        "hangxian-service.exe"
+    } else {
+        "hangxian-service"
+    };
+    let mut candidates = Vec::new();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    {
+        candidates.push(dir.join(exe_name));
+        candidates.push(dir.join("resources").join("service").join(exe_name));
+    }
+    candidates.push(crate::state::service_data_dir().join(exe_name));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn install_elevated() -> AppResult<ServiceStatus> {
+    #[cfg(windows)]
+    {
+        let exe = find_service_exe().ok_or_else(|| {
+            AppError::Message("未找到 hangxian-service.exe，请确保安装包或便携包文件完整".into())
+        })?;
+        run_elevated_arg(&exe, "--install")?;
+        for _ in 0..10 {
+            let st = query();
+            if st.installed {
+                return Ok(st);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        Err(AppError::Message(
+            "提权服务未完成启动，可能已取消 UAC 授权或被安全软件拦截".into(),
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        Err(AppError::Message("提权服务安装仅支持 Windows".into()))
+    }
+}
+
+pub fn uninstall_elevated() -> AppResult<ServiceStatus> {
+    #[cfg(windows)]
+    {
+        let exe = find_service_exe().ok_or_else(|| {
+            AppError::Message("未找到 hangxian-service.exe".into())
+        })?;
+        run_elevated_arg(&exe, "--uninstall")?;
+        for _ in 0..10 {
+            let st = query();
+            if !st.installed {
+                return Ok(st);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        Ok(query())
+    }
+    #[cfg(not(windows))]
+    {
+        Err(AppError::Message("提权服务卸载仅支持 Windows".into()))
+    }
+}
+
+#[cfg(windows)]
+fn run_elevated_arg(exe: &Path, arg: &str) -> AppResult<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let escaped = exe.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "Start-Process -FilePath '{escaped}' -ArgumentList '{arg}' -Verb RunAs -Wait"
+    );
+    let status = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| AppError::Message(format!("发起 UAC 提权失败: {e}")))?;
+    if !status.success() {
+        return Err(AppError::Message("UAC 提权被取消或执行失败".into()));
+    }
+    Ok(())
 }
 
 pub fn query() -> ServiceStatus {

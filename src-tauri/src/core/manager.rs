@@ -48,10 +48,14 @@ impl CoreManager {
     }
 
     pub fn core_path(&self, kind: CoreKind) -> PathBuf {
-        match kind {
-            CoreKind::SingBox => self.cores_dir.join(exe_name("sing-box")),
-            CoreKind::Mihomo => self.cores_dir.join(exe_name("mihomo")),
-        }
+        let name = match kind {
+            CoreKind::SingBox => exe_name("sing-box"),
+            CoreKind::Mihomo => exe_name("mihomo"),
+        };
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        resolve_core_in_dirs(&self.cores_dir, exe_dir.as_deref(), &name)
     }
 
     pub fn config_path_in(dir: &Path, kind: CoreKind) -> PathBuf {
@@ -247,6 +251,25 @@ impl CoreManager {
     }
 }
 
+fn resolve_core_in_dirs(cores_dir: &Path, exe_dir: Option<&Path>, name: &str) -> PathBuf {
+    let primary = cores_dir.join(name);
+    if primary.is_file() {
+        return primary;
+    }
+    if let Some(dir) = exe_dir {
+        for candidate in [
+            dir.join("cores").join(name),
+            dir.join("resources").join("cores").join(name),
+            dir.join(name),
+        ] {
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    primary
+}
+
 fn exe_name(base: &str) -> String {
     #[cfg(windows)]
     {
@@ -255,6 +278,44 @@ fn exe_name(base: &str) -> String {
     #[cfg(not(windows))]
     {
         base.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_core_in_dirs;
+    use std::fs;
+    use tempfile::tempdir;
+
+    #[test]
+    fn resolves_bundled_core_fallbacks() {
+        let data_cores = tempdir().unwrap();
+        let exe_root = tempdir().unwrap();
+        let portable_cores = exe_root.path().join("cores");
+        let nsis_cores = exe_root.path().join("resources").join("cores");
+        fs::create_dir_all(&portable_cores).unwrap();
+        fs::create_dir_all(&nsis_cores).unwrap();
+
+        let nsis_bin = nsis_cores.join("sing-box.exe");
+        fs::write(&nsis_bin, b"nsis").unwrap();
+        assert_eq!(
+            resolve_core_in_dirs(data_cores.path(), Some(exe_root.path()), "sing-box.exe"),
+            nsis_bin
+        );
+
+        let portable_bin = portable_cores.join("sing-box.exe");
+        fs::write(&portable_bin, b"portable").unwrap();
+        assert_eq!(
+            resolve_core_in_dirs(data_cores.path(), Some(exe_root.path()), "sing-box.exe"),
+            portable_bin
+        );
+
+        let primary_bin = data_cores.path().join("sing-box.exe");
+        fs::write(&primary_bin, b"primary").unwrap();
+        assert_eq!(
+            resolve_core_in_dirs(data_cores.path(), Some(exe_root.path()), "sing-box.exe"),
+            primary_bin
+        );
     }
 }
 

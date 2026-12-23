@@ -82,6 +82,8 @@ pub fn run() {
             commands::favorite_node,
             commands::delete_node,
             commands::add_manual_node,
+            commands::install_service,
+            commands::uninstall_service,
         ])
         .build(tauri::generate_context!())
         .expect("error while building hangxian")

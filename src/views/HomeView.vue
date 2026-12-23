@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "../stores/app";
 import { call } from "../api/backend";
 
 const store = useAppStore();
 const { t } = useI18n();
+const installingService = ref(false);
 
 const proxyOn = computed(() => !!store.flags?.system_proxy);
 const tunOn = computed(() => !!store.flags?.tun);
+const serviceInstalled = computed(() => !!store.snapshot?.service.installed);
 const activeMode = computed(() => store.flags?.mode ?? "rule");
 
 const CHART_W = 400;
@@ -56,6 +58,19 @@ async function setMode(mode: "rule" | "global" | "direct") {
     store.error = String(e);
   }
 }
+
+async function installService() {
+  installingService.value = true;
+  try {
+    await call("install_service");
+    store.error = "";
+    await store.refresh();
+  } catch (e) {
+    store.error = String(e);
+  } finally {
+    installingService.value = false;
+  }
+}
 </script>
 
 <template>
@@ -97,6 +112,11 @@ async function setMode(mode: "rule" | "global" | "direct") {
             <span class="badge" :class="{ good: tunOn }">{{ tunOn ? "运行中" : "已关闭" }}</span>
           </div>
           <p>{{ t("tunHint") }}</p>
+          <div v-if="!serviceInstalled" style="margin-top: 6px">
+            <button class="btn sm" :disabled="installingService" @click="installService">
+              {{ installingService ? "安装中..." : "安装提权服务" }}
+            </button>
+          </div>
         </div>
         <button
           class="switch"

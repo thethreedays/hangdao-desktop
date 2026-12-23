@@ -45,6 +45,13 @@ jobs:
       - name: Build hangxian-service
         run: cargo build --manifest-path src-service/Cargo.toml --release
 
+      - name: Stage hangxian-service for Tauri bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path src-tauri/resources/service | Out-Null
+          Copy-Item -LiteralPath target/release/hangxian-service.exe -Destination src-tauri/resources/service/hangxian-service.exe -Force
+
       - name: Frontend
         run: |
           npm ci

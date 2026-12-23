@@ -79,7 +79,22 @@ fn query_windows() -> ServiceState {
 
 #[cfg(windows)]
 fn install_windows(exe_path: &str) -> Result<(), String> {
-    let bin = format!("\"{exe_path}\" --service");
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+    let stable_dir = std::path::PathBuf::from(program_data).join("Hangxian");
+    std::fs::create_dir_all(&stable_dir).map_err(|e| format!("创建服务目录失败: {e}"))?;
+    let stable_exe = stable_dir.join("hangxian-service.exe");
+
+    // Stop and remove any previous installation so upgrades and relocations succeed cleanly.
+    let _ = sc_cmd().args(["stop", SERVICE_NAME]).status();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let _ = sc_cmd().args(["delete", SERVICE_NAME]).status();
+
+    let src = std::path::Path::new(exe_path);
+    if src != stable_exe.as_path() {
+        std::fs::copy(src, &stable_exe).map_err(|e| format!("复制服务程序失败: {e}"))?;
+    }
+
+    let bin = format!("\"{}\" --service", stable_exe.to_string_lossy());
     let status = sc_cmd()
         .args([
             "create",
