@@ -27,6 +27,25 @@ jobs:
       - name: clippy src-service
         run: cargo clippy --manifest-path src-service/Cargo.toml --all-targets -- -D warnings
 
+  rust-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Frontend placeholder for tauri-build
+        shell: bash
+        run: mkdir -p dist && echo '<!doctype html><title>hx</title>' > dist/index.html
+      - name: cargo check src-tauri
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: cargo check src-service
+        run: cargo check --manifest-path src-service/Cargo.toml --all-targets
+      - name: clippy src-tauri
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: clippy src-service
+        run: cargo clippy --manifest-path src-service/Cargo.toml --all-targets -- -D warnings
+
   frontend:
     runs-on: ubuntu-latest
     steps:
