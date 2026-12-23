@@ -144,7 +144,7 @@ fn dpapi_protect(data: &[u8]) -> AppResult<Vec<u8>> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
     unsafe {
-        let mut in_blob = CRYPT_INTEGER_BLOB {
+        let in_blob = CRYPT_INTEGER_BLOB {
             cbData: data.len() as u32,
             pbData: data.as_ptr() as *mut u8,
         };
@@ -153,7 +153,7 @@ fn dpapi_protect(data: &[u8]) -> AppResult<Vec<u8>> {
             pbData: std::ptr::null_mut(),
         };
         let ok = CryptProtectData(
-            &mut in_blob,
+            &in_blob,
             std::ptr::null(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -176,7 +176,7 @@ fn dpapi_unprotect(data: &[u8]) -> AppResult<[u8; 32]> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
     unsafe {
-        let mut in_blob = CRYPT_INTEGER_BLOB {
+        let in_blob = CRYPT_INTEGER_BLOB {
             cbData: data.len() as u32,
             pbData: data.as_ptr() as *mut u8,
         };
@@ -185,7 +185,7 @@ fn dpapi_unprotect(data: &[u8]) -> AppResult<[u8; 32]> {
             pbData: std::ptr::null_mut(),
         };
         let ok = CryptUnprotectData(
-            &mut in_blob,
+            &in_blob,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),

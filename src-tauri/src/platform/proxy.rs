@@ -71,6 +71,7 @@ fn apply(enable: bool, server: &str, override_list: &str) -> AppResult<()> {
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
+    use crate::error::AppError;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Networking::WinInet::{
@@ -169,8 +170,10 @@ mod windows_impl {
             return None;
         }
         let u16s: Vec<u16> = buf
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .take_while(|c| *c != 0)
             .collect();
         Some(String::from_utf16_lossy(&u16s))
