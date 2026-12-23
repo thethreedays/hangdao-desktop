@@ -71,6 +71,7 @@ fn apply(enable: bool, server: &str, override_list: &str) -> AppResult<()> {
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
+    use crate::error::AppError;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Networking::WinInet::{
