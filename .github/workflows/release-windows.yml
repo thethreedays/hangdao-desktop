@@ -47,17 +47,44 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: |
+          # Workspace Cargo.toml puts release binaries in ./target, not crate-local target dirs.
+          function Find-FirstExisting([string[]]$Paths) {
+            foreach ($path in $Paths) {
+              if (Test-Path -LiteralPath $path) { return $path }
+            }
+            return $null
+          }
+
+          $desktop = Find-FirstExisting @(
+            "target/release/hangxian-desktop.exe",
+            "src-tauri/target/release/hangxian-desktop.exe",
+            "target/release/航道.exe",
+            "src-tauri/target/release/航道.exe"
+          )
+          if (-not $desktop) { throw "Desktop executable not found under target/release or src-tauri/target/release" }
+
+          $service = Find-FirstExisting @(
+            "target/release/hangxian-service.exe",
+            "src-service/target/release/hangxian-service.exe"
+          )
+          if (-not $service) { throw "hangxian-service.exe not found under target/release or src-service/target/release" }
+
+          $nsis = @(
+            Get-ChildItem -Path "target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue
+            Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue
+          ) | Select-Object -First 1
+          if (-not $nsis) { throw "NSIS installer not found under target/release/bundle/nsis or src-tauri/target/release/bundle/nsis" }
+
           New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
-          Copy-Item src-tauri/target/release/hangxian-desktop.exe dist-portable/ -ErrorAction SilentlyContinue
-          Copy-Item src-tauri/target/release/航道.exe dist-portable/ -ErrorAction SilentlyContinue
-          Copy-Item src-service/target/release/hangxian-service.exe dist-portable/
+          Copy-Item -LiteralPath $desktop dist-portable/
+          Copy-Item -LiteralPath $service dist-portable/
           Copy-Item src-tauri/resources/cores/sing-box.exe dist-portable/
           Copy-Item src-tauri/resources/cores-manifest.json dist-portable/
           Compress-Archive -Path dist-portable/* -DestinationPath hangxian-desktop-portable.zip -Force
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Copy-Item hangxian-desktop-portable.zip artifacts/
-          Copy-Item src-service/target/release/hangxian-service.exe artifacts/
-          Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Copy-Item -Destination artifacts/
+          Copy-Item -LiteralPath $service artifacts/
+          Copy-Item -LiteralPath $nsis.FullName artifacts/
 
       - uses: actions/upload-artifact@v4
         with:
