@@ -61,9 +61,9 @@ npm run tauri dev
 GitHub Actions 工作流 `.github/workflows/release-windows.yml` 在 `workflow_dispatch`、推送到 `main`、或推送 `v*` 标签时，于 `windows-latest` 上：
 
 1. 下载官方 sing-box 1.14.9 Windows amd64 压缩包，并按钉扎 SHA-256 校验；
-2. 编译 `hangxian-service.exe`；
-3. 构建 Tauri 2 NSIS 安装包与便携 zip；
-4. 上传 workflow / Release 产物。
+2. 编译 `hangxian-service.exe`（Cargo workspace 产物位于仓库根目录 `target/release/`）；
+3. 构建 Tauri 2 NSIS 安装包与便携 zip，并生成 `SHA256SUMS`；
+4. 上传 workflow / Release 产物。便携 zip 包含 `hangxian-desktop.exe`、`hangxian-service.exe`、`cores/sing-box.exe` 与 `cores-manifest.json`。NSIS 安装包保留 Tauri 生成的文件名（例如 `航道_0.1.0_x64-setup.exe`），并额外提供 ASCII 文件名 `hangdao-x64-setup.exe`。
 
 内核下载与执行前都会做 SHA-256 校验。安装包的 Authenticode 签名取决于发布环境是否配置了证书；本仓库默认流水线保证的是 **内核校验和验证** 与可复现构建产物。
 
