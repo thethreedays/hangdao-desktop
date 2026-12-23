@@ -36,7 +36,7 @@ src-service/         Windows 提权服务 hangxian-service
 
 ## 本地开发
 
-需要 Node.js 20+、Rust 1.83+。Linux 上编译 Tauri 还需 WebKitGTK 4.1 等开发包。
+需要 Node.js 20+、Rust 1.88+。Linux 上编译 Tauri 还需 WebKitGTK 4.1 等开发包。
 
 ```bash
 npm ci
