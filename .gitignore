@@ -34,3 +34,10 @@ npm-debug.log*
 # 测试覆盖
 coverage/
 .nyc_output/
+
+# Windows 发布打包中间产物
+dist-portable/
+artifacts/
+hangxian-desktop-portable.zip
+sing-box.zip
+sing-box-unpack/
