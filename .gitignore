@@ -1,0 +1,36 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust
+target/
+src-tauri/target/
+src-service/target/
+**/*.rs.bk
+
+# 内核二进制（发布流水线按校验和拉取，不入库）
+src-tauri/resources/cores/
+*.exe
+*.dll
+
+# 本地密钥与运行时数据
+*.vault
+*.key
+.env
+.env.*
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# 日志
+*.log
+npm-debug.log*
+
+# 测试覆盖
+coverage/
+.nyc_output/

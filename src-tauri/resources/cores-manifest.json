@@ -1,0 +1,18 @@
+{
+  "sing-box": {
+    "version": "1.14.9",
+    "windows-amd64": {
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip",
+      "sha256": "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1",
+      "archive_member": "sing-box-1.14.9-windows-amd64/sing-box.exe"
+    }
+  },
+  "mihomo": {
+    "version": "1.19.35",
+    "windows-amd64": {
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-compatible-v1.19.35.zip",
+      "sha256": "ef7dd4dfd66a3c0f89325b6a69a946ca0962f5419c2e35df70d64647cde5dc6a",
+      "archive_member": "mihomo-windows-amd64-compatible.exe"
+    }
+  }
+}
